@@ -18,7 +18,7 @@ const RSS_SOURCES = [
   { name: 'صوت بيروت إنترناشونال', url: 'https://www.sawtbeirut.com/feed/' },
   {
     name: 'إعلام لبنان',
-    url: 'https://news.google.com/rss/search?q=(%22%D9%82%D8%B7%D8%B9+%D8%B7%D8%B1%D9%8A%D9%82%22+OR+%22%D8%A7%D9%84%D8%AA%D8%AD%D9%83%D9%85+%D8%A7%D9%84%D9%85%D8%B1%D9%88%D8%B1%D9%8A%22+OR+%22%D8%A7%D9%84%D8%B7%D8%B1%D9%82%D8%A7%D8%AA+%D8%A7%D9%84%D9%85%D9%82%D8%B7%D9%88%D8%B9%D8%A9%22+OR+%22%D8%B7%D8%B1%D9%82+%D9%85%D9%82%D8%B7%D9%88%D8%B9%D8%A9%22)+%D9%84%D8%A8%D9%86%D8%A7%D9%86+when:1d&hl=ar&gl=LB&ceid=LB:ar'
+    url: 'https://news.google.com/rss/search?q=(%22%D9%82%D8%B7%D8%B9+%D8%B7%D8%B1%D9%8A%D9%82%22+OR+%22%D8%A5%D8%B9%D8%A7%D8%AF%D8%A9+%D9%81%D8%AA%D8%AD%22+OR+%22%D9%81%D8%AA%D8%AD+%D8%B7%D8%B1%D9%8A%D9%82%22+OR+%22%D8%A7%D9%84%D8%AA%D8%AD%D9%83%D9%85+%D8%A7%D9%84%D9%85%D8%B1%D9%88%D8%B1%D9%8A%22+OR+%22%D8%A7%D9%84%D8%B7%D8%B1%D9%82%D8%A7%D8%AA+%D8%A7%D9%84%D9%85%D9%82%D8%B7%D9%88%D8%B9%D8%A9%22)+%D9%84%D8%A8%D9%86%D8%A7%D9%86+when:1d&hl=ar&gl=LB&ceid=LB:ar'
   },
   {
     name: 'أخبار الطرقات والثلوج',
@@ -27,6 +27,7 @@ const RSS_SOURCES = [
 ];
 
 const X_BEARER_TOKEN = process.env.X_BEARER_TOKEN || '';
+const MAX_AGE_MS = 4 * 60 * 60 * 1000; // 4 hours
 
 let cachedRoads = [];
 let lastFetchTime = null;
@@ -47,7 +48,7 @@ function classifyCause(text) {
 }
 
 function classifyStatus(text) {
-  if (/إعادة فتح|أعيد فتح|سالكة|طبيعية/.test(text)) return 'open';
+  if (/إعادة فتح|اعادة فتح|أعيد فتح|سالكة|طبيعية/.test(text)) return 'open';
   if (/جزئياً|جزئيا/.test(text)) return 'partial';
   return 'closed';
 }
@@ -57,11 +58,9 @@ function extractRoadName(rawTitle) {
   const ignore = /(قتلى|جرحى|حوادث سير|تحذير|هيكل|سياسيين|فيديوهات|أخبار سياسية|إليكم الطرقات|اليكم الطرقات|بدء التجمعات|قضية|متفجّرات|متفجرات|تحقيق|المجلس العدلي|مجلس الوزراء|اليونيفيل|مسرحية|تشكيلة|الانتخابات|في كل لبنان|في بيروت|الطرقات ليلاً)/;
   if (ignore.test(rawTitle)) return null;
 
-  // Must mention an actual road closure or reopening action
   const action = /(قطع طريق|إقفال|اقفال|إعادة فتح|اعادة فتح|فتح طريق|يقطعون)/;
   if (!action.test(rawTitle)) return null;
 
-  // Clean outlet prefixes & trailing noise
   let cleaned = rawTitle
     .replace(/\|.*$/, '')
     .replace(/^.*?(قطع طريق|إقفال|اقفال|إعادة فتح|اعادة فتح|فتح طريق|يقطعون)\s+/, '')
@@ -71,7 +70,6 @@ function extractRoadName(rawTitle) {
 
   if (!cleaned || cleaned.length < 4 || cleaned.length > 60) return null;
 
-  // Ensure it starts with a road prefix if not already present
   if (!/^(طريق|أوتوستراد|اوتوستراد|جسر|مستديرة|تقاطع|شارع|نفق|كورنيش)/.test(cleaned)) {
     cleaned = 'طريق ' + cleaned;
   }
@@ -138,7 +136,11 @@ async function fetchLebaneseMediaAndX() {
     }
   }
 
-  cachedRoads = Array.from(roadMap.values()).map(({ sources, ...rest }) => rest);
+  const cutoff = Date.now() - MAX_AGE_MS;
+  cachedRoads = Array.from(roadMap.values())
+    .filter(r => new Date(r.closedAt).getTime() >= cutoff)
+    .map(({ sources, ...rest }) => rest);
+
   lastFetchTime = new Date().toISOString();
 }
 
