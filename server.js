@@ -10,21 +10,19 @@ const PORT = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.static(path.join(__dirname)));
 
-// Lebanese news RSS feeds & X/Twitter API integration
 const RSS_SOURCES = [
   { name: 'MTV Lebanon', url: 'https://www.mtv.com.lb/RSS/News' },
   { name: 'LBCI Lebanon', url: 'https://www.lbcgroup.tv/Rss/Latest-News/ar' },
   { name: 'جريدة النهار', url: 'https://www.annahar.com/rss' }
 ];
 
-// Optional X.com (Twitter) v2 Bearer Token for @tmclebanon, @LBCI_NEWS, @MTVLebanonNews, @ALJADEEDNEWS
 const X_BEARER_TOKEN = process.env.X_BEARER_TOKEN || '';
 
 let cachedRoads = [];
 let lastFetchTime = null;
 
 function classifyRegion(text) {
-  if (/بيروت|الحمرا|الرينغ|الأشرفية|الطيونة|بشارة الخوري|وسط بيروت|كليمنصو|زقاق البلاط|الكولا|المزرعة/.test(text)) return 'بيروت';
+  if (/بيروت|الحمرا|الرينغ|الأشرفية|الطيونة|بشارة الخوري|وسط بيروت|كليمنصو|زقاق البلاط|الكولا|المزرعة|سليم سلام/.test(text)) return 'بيروت';
   if (/خلدة|الضاحية|المطار|جبل لبنان|عاليه|الشوف|المتن|كسروان|جبيل|انطلياس|جل الديب|ضهر البيدر/.test(text)) return 'جبل لبنان';
   if (/البقاع|زحلة|شتورا|بعلبك|الهرمل|رياق|المصنع/.test(text)) return 'البقاع';
   if (/طرابلس|عكار|الشمال|البترون|بشري|الأرز|الضنية|حلبا|القبيات/.test(text)) return 'الشمال';
@@ -46,18 +44,18 @@ function classifyStatus(text) {
 
 async function fetchLebaneseMediaAndX() {
   const results = [];
-  const roadKeywords = /(قطع طريق|طرق مقطوعة|الطرقات المقطوعة|طريق .* مقطوعة|التحكم المروري|أوتوستراد|مستديرة|تقاطع|جسر الرينغ|ضهر البيدر)/;
+  const roadKeywords = /(قطع طريق|قطع السير|طرق مقطوعة|الطرقات المقطوعة|إعادة فتح طريق|فتح طريق|التحكم المروري|حركة المرور|حركة السير|طريق\s+\S+.*(مقطوعة|سالكة)|أوتوستراد.*(مقطوع|سالك)|مستديرة.*(مقطوعة|سالكة)|تقاطع.*(مقطوع|سالك)|جسر الرينغ)/;
+  const ignoreKeywords = /(قضية|متفجّرات|متفجرات|تحقيق|المجلس العدلي|مجلس الوزراء|اليونيفيل|مسرحية|تشكيلة|الانتخابات)/;
 
-  // 1. Poll RSS feeds from Lebanese outlets
   for (const src of RSS_SOURCES) {
     try {
       const feed = await parser.parseURL(src.url);
       for (const item of (feed.items || []).slice(0, 25)) {
-        const text = `${item.title || ''} ${item.contentSnippet || ''}`;
-        if (roadKeywords.test(text)) {
+        const text = (item.title || '').trim();
+        if (roadKeywords.test(text) && !ignoreKeywords.test(text)) {
           results.push({
-            id: `rss-${src.name}-${Buffer.from(item.title || '').toString('base64').slice(0, 10)}`,
-            name: (item.title || '').trim(),
+            id: `rss-${src.name}-${Buffer.from(text).toString('base64').slice(0, 10)}`,
+            name: text,
             area: classifyRegion(text),
             region: classifyRegion(text),
             status: classifyStatus(text),
@@ -72,7 +70,6 @@ async function fetchLebaneseMediaAndX() {
     }
   }
 
-  // 2. Poll X.com recent search API if X_BEARER_TOKEN is configured
   if (X_BEARER_TOKEN) {
     try {
       const query = encodeURIComponent('(from:tmclebanon OR from:LBCI_NEWS OR from:MTVLebanonNews OR from:ALJADEEDNEWS) (مقطوعة OR "قطع طريق" OR سالكة) -is:retweet');
@@ -99,13 +96,10 @@ async function fetchLebaneseMediaAndX() {
     }
   }
 
-  if (results.length > 0) {
-    cachedRoads = results;
-  }
+  cachedRoads = results;
   lastFetchTime = new Date().toISOString();
 }
 
-// Poll every 2 minutes (120,000 ms)
 fetchLebaneseMediaAndX();
 setInterval(fetchLebaneseMediaAndX, 2 * 60 * 1000);
 
