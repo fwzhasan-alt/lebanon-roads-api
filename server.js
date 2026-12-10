@@ -17,12 +17,12 @@ const RSS_SOURCES = [
   { name: 'قناة المنار', url: 'https://www.almanar.com.lb/rss' },
   { name: 'صوت بيروت إنترناشونال', url: 'https://www.sawtbeirut.com/feed/' },
   {
-    name: 'إعلام لبنان (تلفزيون لبنان / NBN / الأخبار / الجديد / الوكالة الوطنية)',
+    name: 'إعلام لبنان',
     url: 'https://news.google.com/rss/search?q=(%22%D9%82%D8%B7%D8%B9+%D8%B7%D8%B1%D9%8A%D9%82%22+OR+%22%D8%A7%D9%84%D8%AA%D8%AD%D9%83%D9%85+%D8%A7%D9%84%D9%85%D8%B1%D9%88%D8%B1%D9%8A%22+OR+%22%D8%A7%D9%84%D8%B7%D8%B1%D9%82%D8%A7%D8%AA+%D8%A7%D9%84%D9%85%D9%82%D8%B7%D9%88%D8%B9%D8%A9%22+OR+%22%D8%B7%D8%B1%D9%82+%D9%85%D9%82%D8%B7%D9%88%D8%B9%D8%A9%22)+%D9%84%D8%A8%D9%86%D8%A7%D9%86+when:1d&hl=ar&gl=LB&ceid=LB:ar'
   },
   {
-    name: 'أخبار الطرقات والثلوج (لبنان 24 / النشرة / المدن)',
-    url: 'https://news.google.com/rss/search?q=(%22%D8%B7%D8%B1%D9%8A%D9%82+%D8%B6%D9%87%D8%B1+%D8%A7%D9%84%D8%A8%D9%8A%D8%AF%D8%B1%22+OR+%22%D8%B7%D8%B1%D9%8A%D9%82+%D8%A7%D9%84%D9%85%D8%B7%D8%A7%D8%B1%22+OR+%22%D8%AC%D8%B3%D8%B1+%D8%A7%D9%84%D8%B1%D9%8A%D9%86%D8%BA%22+OR+%22%D8%B7%D8%B1%D9%82+%D8%AC%D8%A8%D9%84%D9%8A%D8%A9+%D9%85%D9%82%D8%B7%D9%88%D8%B9%D8%A9%22)+%D9%84%D8%A8%D9%86%D8%A7%D9%86+when:1d&hl=ar&gl=LB&ceid=LB:ar'
+    name: 'أخبار الطرقات والثلوج',
+    url: 'https://news.google.com/rss/search?q=(%22%D8%B7%D8%B1%D9%8A%D9%82+%D8%B6%D9%87%D8%B1+%D8%A7%D9%84%D8%A8%D9%8A%D8%AF%D8%B1%22+OR+%22%D8%B7%D8%B1%D9%8A%D9%82+%D8%A7%D9%84%D9%85%D8%B7%D8%A7%D8%B1%22+OR+%22%D8%AC%D8%B3%D8%B1+%D8%A7%D9%84%D8%B1%D9%8A%D9%86%D8%BA%22)+%D9%84%D8%A8%D9%86%D8%A7%D9%86+when:1d&hl=ar&gl=LB&ceid=LB:ar'
   }
 ];
 
@@ -34,7 +34,7 @@ let lastFetchTime = null;
 function classifyRegion(text) {
   if (/بيروت|الحمرا|الرينغ|الأشرفية|الطيونة|بشارة الخوري|وسط بيروت|كليمنصو|زقاق البلاط|الكولا|المزرعة|سليم سلام/.test(text)) return 'بيروت';
   if (/خلدة|الضاحية|المطار|جبل لبنان|عاليه|الشوف|المتن|كسروان|جبيل|انطلياس|جل الديب|ضهر البيدر/.test(text)) return 'جبل لبنان';
-  if (/البقاع|زحلة|شتورا|بعلبك|الهرمل|رياق|المصنع/.test(text)) return 'البقاع';
+  if (/البقاع|زحلة|شتورا|بعلبك|الهرمل|رياق|طليا|المصنع/.test(text)) return 'البقاع';
   if (/طرابلس|عكار|الشمال|البترون|بشري|الأرز|الضنية|حلبا|القبيات/.test(text)) return 'الشمال';
   if (/صيدا|صور|النبطية|الجنوب|مرجعيون|بنت جبيل/.test(text)) return 'الجنوب';
   return 'بيروت';
@@ -42,7 +42,7 @@ function classifyRegion(text) {
 
 function classifyCause(text) {
   if (/ثلج|ثلوج|عاصفة|انزلاق/.test(text)) return 'ثلوج';
-  if (/أشغال|صيانة|حادث|حفريات/.test(text)) return 'أشغال';
+  if (/أشغال|صيانة|حفريات/.test(text)) return 'أشغال';
   return 'احتجاجات';
 }
 
@@ -52,38 +52,83 @@ function classifyStatus(text) {
   return 'closed';
 }
 
+// Extract ONLY the clean Arabic road name; return null if headline is general news
+function extractRoadName(rawTitle) {
+  const ignore = /(قتلى|جرحى|حوادث سير|تحذير|هيكل|سياسيين|فيديوهات|أخبار سياسية|إليكم الطرقات|اليكم الطرقات|بدء التجمعات|قضية|متفجّرات|متفجرات|تحقيق|المجلس العدلي|مجلس الوزراء|اليونيفيل|مسرحية|تشكيلة|الانتخابات|في كل لبنان|في بيروت|الطرقات ليلاً)/;
+  if (ignore.test(rawTitle)) return null;
+
+  // Must mention an actual road closure or reopening action
+  const action = /(قطع طريق|إقفال|اقفال|إعادة فتح|اعادة فتح|فتح طريق|يقطعون)/;
+  if (!action.test(rawTitle)) return null;
+
+  // Clean outlet prefixes & trailing noise
+  let cleaned = rawTitle
+    .replace(/\|.*$/, '')
+    .replace(/^.*?(قطع طريق|إقفال|اقفال|إعادة فتح|اعادة فتح|فتح طريق|يقطعون)\s+/, '')
+    .replace(/\s+(بالإطارات|بالاطارات|وتجمع|وتجمّع|بسبب|في بيروت|قرب\s+).*$/, '')
+    .replace(/["«»]/g, '')
+    .trim();
+
+  if (!cleaned || cleaned.length < 4 || cleaned.length > 60) return null;
+
+  // Ensure it starts with a road prefix if not already present
+  if (!/^(طريق|أوتوستراد|اوتوستراد|جسر|مستديرة|تقاطع|شارع|نفق|كورنيش)/.test(cleaned)) {
+    cleaned = 'طريق ' + cleaned;
+  }
+  return cleaned;
+}
+
+function normalizeKey(roadName) {
+  return roadName
+    .replace(/^(طريق|أوتوستراد|اوتوستراد|جسر|مستديرة|تقاطع|شارع|نفق|كورنيش)\s+/, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function fetchLebaneseMediaAndX() {
-  const results = [];
-  const seenTitles = new Set();
-  const roadKeywords = /(قطع طريق|قطع السير|طرق مقطوعة|الطرقات المقطوعة|طرق جبلية مقطوعة|إعادة فتح طريق|فتح طريق|التحكم المروري|حركة المرور|حركة السير|طريق\s+\S+.*(مقطوعة|سالكة)|أوتوستراد.*(مقطوع|سالك)|مستديرة.*(مقطوعة|سالكة)|تقاطع.*(مقطوع|سالك)|جسر الرينغ)/;
-  const ignoreKeywords = /(قضية|متفجّرات|متفجرات|تحقيق|المجلس العدلي|مجلس الوزراء|اليونيفيل|مسرحية|تشكيلة|الانتخابات)/;
+  const roadMap = new Map();
 
   for (const src of RSS_SOURCES) {
     try {
       const feed = await parser.parseURL(src.url);
       for (const item of (feed.items || []).slice(0, 25)) {
-        const rawTitle = (item.title || '').trim();
+        let rawTitle = (item.title || '').trim();
         let sourceName = src.name;
-        let cleanTitle = rawTitle;
 
-        // Google News headlines end with " - Outlet Name"
         if (src.url.includes('news.google.com') && rawTitle.includes(' - ')) {
           const parts = rawTitle.split(' - ');
           sourceName = parts.pop().trim();
-          cleanTitle = parts.join(' - ').trim();
+          rawTitle = parts.join(' - ').trim();
         }
 
-        const dedupeKey = cleanTitle.slice(0, 45);
-        if (roadKeywords.test(cleanTitle) && !ignoreKeywords.test(cleanTitle) && !seenTitles.has(dedupeKey)) {
-          seenTitles.add(dedupeKey);
-          results.push({
-            id: `rss-${Buffer.from(cleanTitle).toString('base64').slice(0, 12)}`,
-            name: cleanTitle,
-            area: classifyRegion(cleanTitle),
-            region: classifyRegion(cleanTitle),
-            status: classifyStatus(cleanTitle),
-            cause: classifyCause(cleanTitle),
-            closedAt: item.isoDate || new Date().toISOString(),
+        const roadName = extractRoadName(rawTitle);
+        if (!roadName) continue;
+
+        const key = normalizeKey(roadName);
+        const itemDate = item.isoDate || new Date().toISOString();
+
+        if (roadMap.has(key)) {
+          const existing = roadMap.get(key);
+          if (!existing.sources.includes(sourceName)) {
+            existing.sources.push(sourceName);
+            existing.source = existing.sources.join(' • ');
+          }
+          if (new Date(itemDate) > new Date(existing.closedAt)) {
+            existing.closedAt = itemDate;
+            existing.status = classifyStatus(rawTitle);
+          }
+        } else {
+          roadMap.set(key, {
+            id: `road-${Buffer.from(key).toString('base64').slice(0, 12)}`,
+            name: roadName,
+            area: classifyRegion(roadName),
+            region: classifyRegion(roadName),
+            status: classifyStatus(rawTitle),
+            cause: classifyCause(rawTitle),
+            closedAt: itemDate,
+            sources: [sourceName],
             source: sourceName
           });
         }
@@ -93,33 +138,7 @@ async function fetchLebaneseMediaAndX() {
     }
   }
 
-  if (X_BEARER_TOKEN) {
-    try {
-      const query = encodeURIComponent('(from:tmclebanon OR from:LBCI_NEWS OR from:MTVLebanonNews OR from:ALJADEEDNEWS) (مقطوعة OR "قطع طريق" OR سالكة) -is:retweet');
-      const res = await fetch(`https://api.x.com/2/tweets/search/recent?query=${query}&max_results=20&tweet.fields=created_at,author_id`, {
-        headers: { Authorization: `Bearer ${X_BEARER_TOKEN}` }
-      });
-      if (res.ok) {
-        const json = await res.json();
-        for (const tweet of (json.data || [])) {
-          results.push({
-            id: `x-${tweet.id}`,
-            name: tweet.text.split('\n')[0].slice(0, 140),
-            area: classifyRegion(tweet.text),
-            region: classifyRegion(tweet.text),
-            status: classifyStatus(tweet.text),
-            cause: classifyCause(tweet.text),
-            closedAt: tweet.created_at || new Date().toISOString(),
-            source: 'X.com (التحكم المروري / إعلام)'
-          });
-        }
-      }
-    } catch (err) {
-      console.warn('X.com API fetch skipped:', err.message);
-    }
-  }
-
-  cachedRoads = results;
+  cachedRoads = Array.from(roadMap.values()).map(({ sources, ...rest }) => rest);
   lastFetchTime = new Date().toISOString();
 }
 
