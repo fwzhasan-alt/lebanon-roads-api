@@ -4,7 +4,7 @@ const path = require('path');
 const Parser = require('rss-parser');
 
 const app = express();
-const parser = new Parser();
+const parser = new Parser({ timeout: 8000 });
 const PORT = process.env.PORT || 3000;
 
 app.use(cors());
@@ -13,7 +13,17 @@ app.use(express.static(path.join(__dirname)));
 const RSS_SOURCES = [
   { name: 'MTV Lebanon', url: 'https://www.mtv.com.lb/RSS/News' },
   { name: 'LBCI Lebanon', url: 'https://www.lbcgroup.tv/Rss/Latest-News/ar' },
-  { name: 'جريدة النهار', url: 'https://www.annahar.com/rss' }
+  { name: 'جريدة النهار', url: 'https://www.annahar.com/rss' },
+  { name: 'قناة المنار', url: 'https://www.almanar.com.lb/rss' },
+  { name: 'صوت بيروت إنترناشونال', url: 'https://www.sawtbeirut.com/feed/' },
+  {
+    name: 'إعلام لبنان (تلفزيون لبنان / NBN / الأخبار / الجديد / الوكالة الوطنية)',
+    url: 'https://news.google.com/rss/search?q=(%22%D9%82%D8%B7%D8%B9+%D8%B7%D8%B1%D9%8A%D9%82%22+OR+%22%D8%A7%D9%84%D8%AA%D8%AD%D9%83%D9%85+%D8%A7%D9%84%D9%85%D8%B1%D9%88%D8%B1%D9%8A%22+OR+%22%D8%A7%D9%84%D8%B7%D8%B1%D9%82%D8%A7%D8%AA+%D8%A7%D9%84%D9%85%D9%82%D8%B7%D9%88%D8%B9%D8%A9%22+OR+%22%D8%B7%D8%B1%D9%82+%D9%85%D9%82%D8%B7%D9%88%D8%B9%D8%A9%22)+%D9%84%D8%A8%D9%86%D8%A7%D9%86+when:1d&hl=ar&gl=LB&ceid=LB:ar'
+  },
+  {
+    name: 'أخبار الطرقات والثلوج (لبنان 24 / النشرة / المدن)',
+    url: 'https://news.google.com/rss/search?q=(%22%D8%B7%D8%B1%D9%8A%D9%82+%D8%B6%D9%87%D8%B1+%D8%A7%D9%84%D8%A8%D9%8A%D8%AF%D8%B1%22+OR+%22%D8%B7%D8%B1%D9%8A%D9%82+%D8%A7%D9%84%D9%85%D8%B7%D8%A7%D8%B1%22+OR+%22%D8%AC%D8%B3%D8%B1+%D8%A7%D9%84%D8%B1%D9%8A%D9%86%D8%BA%22+OR+%22%D8%B7%D8%B1%D9%82+%D8%AC%D8%A8%D9%84%D9%8A%D8%A9+%D9%85%D9%82%D8%B7%D9%88%D8%B9%D8%A9%22)+%D9%84%D8%A8%D9%86%D8%A7%D9%86+when:1d&hl=ar&gl=LB&ceid=LB:ar'
+  }
 ];
 
 const X_BEARER_TOKEN = process.env.X_BEARER_TOKEN || '';
@@ -44,24 +54,37 @@ function classifyStatus(text) {
 
 async function fetchLebaneseMediaAndX() {
   const results = [];
-  const roadKeywords = /(قطع طريق|قطع السير|طرق مقطوعة|الطرقات المقطوعة|إعادة فتح طريق|فتح طريق|التحكم المروري|حركة المرور|حركة السير|طريق\s+\S+.*(مقطوعة|سالكة)|أوتوستراد.*(مقطوع|سالك)|مستديرة.*(مقطوعة|سالكة)|تقاطع.*(مقطوع|سالك)|جسر الرينغ)/;
+  const seenTitles = new Set();
+  const roadKeywords = /(قطع طريق|قطع السير|طرق مقطوعة|الطرقات المقطوعة|طرق جبلية مقطوعة|إعادة فتح طريق|فتح طريق|التحكم المروري|حركة المرور|حركة السير|طريق\s+\S+.*(مقطوعة|سالكة)|أوتوستراد.*(مقطوع|سالك)|مستديرة.*(مقطوعة|سالكة)|تقاطع.*(مقطوع|سالك)|جسر الرينغ)/;
   const ignoreKeywords = /(قضية|متفجّرات|متفجرات|تحقيق|المجلس العدلي|مجلس الوزراء|اليونيفيل|مسرحية|تشكيلة|الانتخابات)/;
 
   for (const src of RSS_SOURCES) {
     try {
       const feed = await parser.parseURL(src.url);
       for (const item of (feed.items || []).slice(0, 25)) {
-        const text = (item.title || '').trim();
-        if (roadKeywords.test(text) && !ignoreKeywords.test(text)) {
+        const rawTitle = (item.title || '').trim();
+        let sourceName = src.name;
+        let cleanTitle = rawTitle;
+
+        // Google News headlines end with " - Outlet Name"
+        if (src.url.includes('news.google.com') && rawTitle.includes(' - ')) {
+          const parts = rawTitle.split(' - ');
+          sourceName = parts.pop().trim();
+          cleanTitle = parts.join(' - ').trim();
+        }
+
+        const dedupeKey = cleanTitle.slice(0, 45);
+        if (roadKeywords.test(cleanTitle) && !ignoreKeywords.test(cleanTitle) && !seenTitles.has(dedupeKey)) {
+          seenTitles.add(dedupeKey);
           results.push({
-            id: `rss-${src.name}-${Buffer.from(text).toString('base64').slice(0, 10)}`,
-            name: text,
-            area: classifyRegion(text),
-            region: classifyRegion(text),
-            status: classifyStatus(text),
-            cause: classifyCause(text),
+            id: `rss-${Buffer.from(cleanTitle).toString('base64').slice(0, 12)}`,
+            name: cleanTitle,
+            area: classifyRegion(cleanTitle),
+            region: classifyRegion(cleanTitle),
+            status: classifyStatus(cleanTitle),
+            cause: classifyCause(cleanTitle),
             closedAt: item.isoDate || new Date().toISOString(),
-            source: src.name
+            source: sourceName
           });
         }
       }
