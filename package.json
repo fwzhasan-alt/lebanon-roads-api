@@ -1,0 +1,14 @@
+{
+  "name": "lebanon-roads-tracker",
+  "version": "1.0.0",
+  "description": "Live Lebanon & Beirut road closures tracker updated every 2 minutes from Lebanese media and X.com",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "rss-parser": "^3.13.0"
+  }
+}
