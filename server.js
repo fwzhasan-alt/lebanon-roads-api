@@ -55,7 +55,7 @@ function classifyStatus(text) {
 
 // Extract ONLY the clean Arabic road name; return null if headline is general news
 function extractRoadName(rawTitle) {
-  const ignore = /(قتلى|جرحى|حوادث سير|تحذير|هيكل|سياسيين|فيديوهات|أخبار سياسية|إليكم الطرقات|اليكم الطرقات|بدء التجمعات|قضية|متفجّرات|متفجرات|تحقيق|المجلس العدلي|مجلس الوزراء|اليونيفيل|مسرحية|تشكيلة|الانتخابات|في كل لبنان|في بيروت|الطرقات ليلاً)/;
+  const ignore = /(قتلى|جرحى|حوادث سير|تحذير|هيكل|سياسيين|فيديوهات|أخبار سياسية|إليكم الطرقات|اليكم الطرقات|بدء التجمعات|قضية|متفجّرات|متفجرات|تحقيق|المجلس العدلي|مجلس الوزراء|اليونيفيل|مسرحية|تشكيلة|الانتخابات|في كل لبنان|في بيروت|الطرقات ليلاً|باندلاع حرب|اندلاع حرب)/;
   if (ignore.test(rawTitle)) return null;
 
   const action = /(قطع طريق|إقفال|اقفال|إعادة فتح|اعادة فتح|فتح طريق|يقطعون)/;
@@ -64,11 +64,13 @@ function extractRoadName(rawTitle) {
   let cleaned = rawTitle
     .replace(/\|.*$/, '')
     .replace(/^.*?(قطع طريق|إقفال|اقفال|إعادة فتح|اعادة فتح|فتح طريق|يقطعون)\s+/, '')
-    .replace(/\s+(بالإطارات|بالاطارات|وتجمع|وتجمّع|بسبب|في بيروت|قرب\s+).*$/, '')
+    .replace(/\s+(بالإطارات|بالاطارات|ضمن|دفاعا|دفاعاً|احتجاجا|احتجاجاً|رفضا|رفضاً|تنديدا|تضامنا|للمطالبة|وتجمع|وتجمّع|بسبب|في بيروت|قرب\s+|أمام\s+|مقابل\s+|خلال\s+|وسط\s+|أو\s+).*$/, '')
     .replace(/["«»]/g, '')
     .trim();
 
-  if (!cleaned || cleaned.length < 4 || cleaned.length > 60) return null;
+  // Reject generic words that aren't an actual road name
+  if (!cleaned || cleaned.length < 4 || cleaned.length > 50) return null;
+  if (/^(الطرقات|طرقات|الطرق|طرق|السير|الحركة|لبنان|المناطق)/.test(cleaned)) return null;
 
   if (!/^(طريق|أوتوستراد|اوتوستراد|جسر|مستديرة|تقاطع|شارع|نفق|كورنيش)/.test(cleaned)) {
     cleaned = 'طريق ' + cleaned;
