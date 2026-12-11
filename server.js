@@ -80,13 +80,28 @@ function extractRoadName(rawTitle) {
   return cleaned;
 }
 
-function normalizeKey(roadName) {
-  return roadName
+function canonicalizeRoad(roadName) {
+  if (/المطار/.test(roadName) && /القديم/.test(roadName)) {
+    return { key: 'airport-old', name: 'طريق المطار القديم' };
+  }
+  if (/المطار|زياد الرحباني|الرحباني/.test(roadName)) {
+    return { key: 'airport-main', name: 'طريق المطار الرئيسي (زياد الرحباني)' };
+  }
+  if (/الرينغ/.test(roadName)) {
+    return { key: 'ring-bridge', name: 'جسر الرينغ' };
+  }
+  const cleanName = roadName.replace(/\s+في العاصمة.*$/, '').trim();
+  const key = cleanName
     .replace(/^(طريق|أوتوستراد|اوتوستراد|جسر|مستديرة|تقاطع|شارع|نفق|كورنيش)\s+/, '')
     .replace(/[أإآ]/g, 'ا')
     .replace(/ة/g, 'ه')
     .replace(/\s+/g, ' ')
     .trim();
+  return { key, name: cleanName };
+}
+
+function normalizeKey(roadName) {
+  return canonicalizeRoad(roadName).key;
 }
 
 async function fetchLebaneseMediaAndX() {
@@ -105,10 +120,10 @@ async function fetchLebaneseMediaAndX() {
           rawTitle = parts.join(' - ').trim();
         }
 
-        const roadName = extractRoadName(rawTitle);
-        if (!roadName) continue;
+        const extracted = extractRoadName(rawTitle);
+        if (!extracted) continue;
 
-        const key = normalizeKey(roadName);
+        const { key, name: roadName } = canonicalizeRoad(extracted);
         const itemDate = item.isoDate || new Date().toISOString();
 
         if (roadMap.has(key)) {
