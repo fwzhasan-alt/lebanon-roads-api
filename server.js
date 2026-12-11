@@ -65,4 +65,111 @@ function extractRoadName(rawTitle) {
 
   let cleaned = rawTitle
     .replace(/\|.*$/, '')
-    .replace(/^.*?(قطع طريق|إقفال|اقفال|
+    .replace(/^.*?(قطع طريق|إقفال|اقفال|إعادة فتح|اعادة فتح|فتح طريق|يقطعون)\s+/, '')
+    .replace(/^(بالفيديو|بالصورة|بالصور|فيديو|صورة|عاجل)\s*[:\-–]?\s*/g, '')
+    .replace(/\s+(بالإطارات|بالاطارات|بالفيديو|بالصورة|بالصور|ضمن|دفاعا|دفاعاً|احتجاجا|احتجاجاً|رفضا|رفضاً|تنديدا|تضامنا|للمطالبة|وتجمع|وتجمّع|بسبب|في بيروت|قرب\s+|أمام\s+|مقابل\s+|خلال\s+|وسط\s+|أو\s+).*$/, '')
+    .replace(/["«»:]/g, '')
+    .trim();
+
+  if (!cleaned || cleaned.length < 4 || cleaned.length > 50) return null;
+  if (/^(بالفيديو|بالصورة|بالصور|فيديو|صورة|صور|عاجل|الطرقات|طرقات|الطرق|طرق|السير|الحركة|لبنان|المناطق)/.test(cleaned)) return null;
+
+  if (!/^(طريق|أوتوستراد|اوتوستراد|جسر|مستديرة|تقاطع|شارع|نفق|كورنيش)/.test(cleaned)) {
+    cleaned = 'طريق ' + cleaned;
+  }
+  return cleaned;
+}
+
+function normalizeKey(roadName) {
+  return roadName
+    .replace(/^(طريق|أوتوستراد|اوتوستراد|جسر|مستديرة|تقاطع|شارع|نفق|كورنيش)\s+/, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchLebaneseMediaAndX() {
+  const roadMap = new Map();
+
+  for (const src of RSS_SOURCES) {
+    try {
+      const feed = await parser.parseURL(src.url);
+      for (const item of (feed.items || []).slice(0, 25)) {
+        let rawTitle = (item.title || '').trim();
+        let sourceName = src.name;
+
+        if (src.url.includes('news.google.com') && rawTitle.includes(' - ')) {
+          const parts = rawTitle.split(' - ');
+          sourceName = parts.pop().trim();
+          rawTitle = parts.join(' - ').trim();
+        }
+
+        const roadName = extractRoadName(rawTitle);
+        if (!roadName) continue;
+
+        const key = normalizeKey(roadName);
+        const itemDate = item.isoDate || new Date().toISOString();
+
+        if (roadMap.has(key)) {
+          const existing = roadMap.get(key);
+          if (!existing.sources.includes(sourceName)) {
+            existing.sources.push(sourceName);
+            existing.source = existing.sources.join(' • ');
+          }
+          if (new Date(itemDate) > new Date(existing.closedAt)) {
+            existing.closedAt = itemDate;
+            existing.status = classifyStatus(rawTitle);
+          }
+        } else {
+          roadMap.set(key, {
+            id: `road-${Buffer.from(key).toString('base64').slice(0, 12)}`,
+            name: roadName,
+            area: classifyRegion(roadName),
+            region: classifyRegion(roadName),
+            status: classifyStatus(rawTitle),
+            cause: classifyCause(rawTitle),
+            closedAt: itemDate,
+            sources: [sourceName],
+            source: sourceName
+          });
+        }
+      }
+    } catch (err) {
+      console.warn(`RSS fetch skipped for ${src.name}:`, err.message);
+    }
+  }
+
+  const cutoff = Date.now() - MAX_AGE_MS;
+  cachedRoads = Array.from(roadMap.values())
+    .filter(r => new Date(r.closedAt).getTime() >= cutoff)
+    .map(({ sources, ...rest }) => rest);
+
+  approvedReports = approvedReports.filter(r => new Date(r.closedAt).getTime() >= cutoff);
+  lastFetchTime = new Date().toISOString();
+}
+
+fetchLebaneseMediaAndX();
+setInterval(fetchLebaneseMediaAndX, 2 * 60 * 1000);
+
+app.get('/api/roads', (req, res) => {
+  const merged = new Map();
+  for (const r of [...cachedRoads, ...approvedReports]) {
+    const key = normalizeKey(r.name);
+    const existing = merged.get(key);
+    if (!existing || new Date(r.closedAt) > new Date(existing.closedAt)) {
+      merged.set(key, r);
+    }
+  }
+  const roads = Array.from(merged.values());
+  res.json({ updatedAt: lastFetchTime, count: roads.length, roads });
+});
+
+app.post('/api/report', (req, res) => {
+  const { name, region, status, cause, photo } = req.body || {};
+  if (!name || !photo || typeof photo !== 'string' || !photo.startsWith('data:image/')) {
+    return res.status(400).json({ error: 'Road name and photo proof are required.' });
+  }
+  const report = {
+    id: 'rep-' + Date.now(),
+    name: String(name).trim().
