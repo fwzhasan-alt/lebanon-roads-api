@@ -172,4 +172,82 @@ app.post('/api/report', (req, res) => {
   }
   const report = {
     id: 'rep-' + Date.now(),
-    name: String(name).trim().
+    name: String(name).trim().slice(0, 80),
+    area: String(region || 'بيروت'),
+    region: String(region || 'بيروت'),
+    status: ['closed', 'partial', 'open'].includes(status) ? status : 'closed',
+    cause: String(cause || 'احتجاجات'),
+    closedAt: new Date().toISOString(),
+    source: 'تبليغ مواطن (موثّق بصورة)',
+    photo
+  };
+  pendingReports.unshift(report);
+  if (pendingReports.length > 50) pendingReports.pop();
+  res.json({ ok: true, message: 'Submitted for admin approval' });
+});
+
+function checkAdmin(req, res, next) {
+  if (!ADMIN_PASSWORD) return res.status(503).json({ error: 'ADMIN_PASSWORD not set on Render' });
+  if (req.headers['x-admin-password'] !== ADMIN_PASSWORD) return res.status(401).json({ error: 'Unauthorized' });
+  next();
+}
+
+app.get('/api/admin/pending', checkAdmin, (req, res) => res.json({ pending: pendingReports }));
+
+app.post('/api/admin/approve/:id', checkAdmin, (req, res) => {
+  const idx = pendingReports.findIndex(r => r.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Not found' });
+  const [item] = pendingReports.splice(idx, 1);
+  const { photo, ...publicRoad } = item;
+  approvedReports.unshift(publicRoad);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/reject/:id', checkAdmin, (req, res) => {
+  pendingReports = pendingReports.filter(r => r.id !== req.params.id);
+  res.json({ ok: true });
+});
+
+const ADMIN_HTML = [
+  '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">',
+  '<meta name="viewport" content="width=device-width,initial-scale=1">',
+  '<title>إدارة تبليغات الطرقات</title>',
+  '<script src="https://cdn.tailwindcss.com/3.4.17"></script></head>',
+  '<body class="bg-slate-50 p-4 font-sans"><div class="mx-auto max-w-2xl">',
+  '<h1 class="text-xl font-bold text-slate-900 mb-3">مراجعة تبليغات المواطنين</h1>',
+  '<div id="loginBox" class="bg-white p-4 rounded-xl border mb-4 flex gap-2">',
+  '<input id="pw" type="password" placeholder="أدخل كلمة سر الإدارة (ADMIN_PASSWORD)" class="flex-1 border rounded-lg px-3 py-2 text-sm">',
+  '<button onclick="loadPending()" class="bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-bold">دخول</button></div>',
+  '<div id="list" class="space-y-3"></div></div><script>',
+  'let pass="";',
+  'async function loadPending(){',
+  '  pass=document.getElementById("pw").value;',
+  '  const r=await fetch("/api/admin/pending",{headers:{"x-admin-password":pass}});',
+  '  if(!r.ok){alert("كلمة السر غير صحيحة");return;}',
+  '  document.getElementById("loginBox").style.display="none";',
+  '  const d=await r.json();',
+  '  const list=document.getElementById("list");',
+  '  if(!d.pending.length){list.innerHTML="<p class=\\"bg-white p-6 rounded-xl border text-center text-sm text-slate-500\\">لا توجد تبليغات بانتظار الموافقة</p>";return;}',
+  '  list.innerHTML=d.pending.map(function(p){',
+  '    return "<div class=\\"bg-white p-4 rounded-xl border space-y-2\\">"+',
+  '      "<div class=\\"flex justify-between items-center\\"><strong class=\\"text-base\\">"+p.name+"</strong>"+',
+  '      "<span class=\\"text-xs bg-slate-100 px-2 py-1 rounded\\">"+p.region+" • "+p.status+"</span></div>"+',
+  '      "<img src=\\""+p.photo+"\\" class=\\"max-h-72 rounded-lg border\\">"+',
+  '      "<div class=\\"flex gap-2 pt-2\\">"+',
+  '      "<button onclick=\\"act(\'"+p.id+"\',\'approve\')\\" class=\\"bg-emerald-600 text-white px-4 py-1.5 rounded-lg text-xs font-bold\\">موافقة ونشر</button>"+',
+  '      "<button onclick=\\"act(\'"+p.id+"\',\'reject\')\\" class=\\"bg-red-600 text-white px-4 py-1.5 rounded-lg text-xs font-bold\\">رفض</button>"+',
+  '      "</div></div>";',
+  '  }).join("");',
+  '}',
+  'async function act(id,type){',
+  '  await fetch("/api/admin/"+type+"/"+id,{method:"POST",headers:{"x-admin-password":pass}});',
+  '  loadPending();',
+  '}',
+  '</script></body></html>'
+].join('\n');
+
+app.get('/admin', (req, res) => {
+  res.send(ADMIN_HTML);
+});
+
+app.listen(PORT, () => console.log('Lebanon Roads Tracker running on port ' + PORT));
